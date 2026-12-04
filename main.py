@@ -1,26 +1,61 @@
 from fastapi import *
 from pydantic import BaseModel
 from gigachat import GigaChat
+from datetime import *
+import json
+import csv
+import calculation
 
 app = FastAPI()
 
-class inputJSON(BaseModel):
-    text : str
-    num1 : int
-    num2 : int
+class Element(BaseModel):
+    line_code: str
+    source: str
+    values: dict[str, int | None]
 
-class outputJSON(BaseModel):
-    explanation : str
-    result : int
+class FinancialData(BaseModel):
+    revenue: Element
+    net_profit: Element
+    total_assets: Element
+    equity: Element
+    long_term_liabilities: Element
+    short_term_liabilities: Element
+    accounts_payable: Element
+    cash: Element
+    current_assets: Element
+
+class InputJSON(BaseModel):
+    company_name: str
+    reporting_year: int
+    currency: str
+    unit: str
+    financial_indicators: FinancialData
+
+class OutputJSON(BaseModel):
+    reporting_year: int
+    calculated_metrics: dict[str, float | None]
+    company_name: str
+    financial_analysis: str
+    identify_risks: list[str]
+    limitations: list[str]
+    conclusion: str
+
+class OutputGiga(BaseModel):
+    financial_analysis: str
+    identify_risks: list[str]
+    limitations: list[str]
+    conclusion: str
 
 giga = GigaChat(
-    credentials = " *ключ авторизации* ", # Заменить ключ авторизации
+    credentials = "", # Заменить ключ авторизации
     verify_ssl_certs = False
 )
 
-@app.post("/answer", response_model=outputJSON)
-def request_to_giga(input: inputJSON):
-    prompt = f"{input.num1} {input.num2} {input.text}"
+@app.post("/answer", response_model=OutputJSON)
+def request_to_giga(input: InputJSON):
+    metrics = calculation.calculation(input)
+    financial_data = input.model_dump_json(indent=2)
+    prompt = f"Ты - финансовый аналитик банка, проанализируй и дай оценку следующих данных: {financial_data} и метрик {metrics}"
 
     body = {
         "model" : "GigaChat-2",
@@ -33,15 +68,43 @@ def request_to_giga(input: inputJSON):
         "temperature" : 0.0,
         "functions" : [
             {
-                "name" : "test",
-                "parameters" : outputJSON.model_json_schema()
+                "name" : "financial_analysis",
+                "parameters" : OutputGiga.model_json_schema()
             }
         ],
-        "function_call": {"name": "test"}
+        "function_call": {"name": "financial_analysis"}
     }
 
     response = giga.chat(body)
     result = response.choices[0].message.function_call.arguments
 
-    return outputJSON(**result)
+    analysis = OutputGiga(**result)
+    final_result = OutputJSON(
+        company_name = input.company_name,
+        reporting_year = input.reporting_year,
+        calculated_metrics = metrics,
+        financial_analysis = analysis.financial_analysis,
+        identify_risks = analysis.identify_risks,
+        limitations = analysis.limitations,
+        conclusion = analysis.conclusion)
+
+    result_data = final_result.model_dump(mode="json")
+
+    save_json(result_data)
+    save_csv(input.model_dump(mode="json"), result_data)
+
+    return result_data
+
+def save_json(result):
+    with open("results/result.json", "w", encoding="utf-8") as file:
+        json.dump(result, file, indent=2, ensure_ascii=False)
+
+def save_csv(request_data, result):
+    fields = ["Запрос", "Результат"]
+
+    with open("results/result.csv", "a", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fields)
+        writer.writeheader()
+        writer.writerow({"Запрос": json.dumps(request_data, ensure_ascii=False),
+            "Результат": json.dumps(result, ensure_ascii=False)})
 
