@@ -1,9 +1,9 @@
 from fastapi import *
 from pydantic import BaseModel
 from gigachat import GigaChat
-from datetime import *
 import json
 import csv
+import time
 import calculation
 
 app = FastAPI()
@@ -32,9 +32,9 @@ class InputJSON(BaseModel):
     financial_indicators: FinancialData
 
 class OutputJSON(BaseModel):
+    company_name: str
     reporting_year: int
     calculated_metrics: dict[str, float | None]
-    company_name: str
     financial_analysis: str
     identify_risks: list[str]
     limitations: list[str]
@@ -55,7 +55,14 @@ giga = GigaChat(
 def request_to_giga(input: InputJSON):
     metrics = calculation.calculation(input)
     financial_data = input.model_dump_json(indent=2)
-    prompt = f"Ты - финансовый аналитик банка, проанализируй и дай оценку следующих данных: {financial_data} и метрик {metrics}"
+    prompt = (f"<role> Ты - опытный сотрудник банка. </role> "
+              #f"<task> Нужно определить кредитоспособность компании ОАО ВНИИКП. Произведи оценку её финансового положения путём оценки бухгалтерской информации и вычисления метрик, а так же оценкой возможных рисков </task>"
+              f"<task> 1) Проанализируй исходные финансовые показатели компании. "
+              f"2) Интерпретируй переданные финансовые метрики, оценивая ликвидность, рентабельность и финансовую устойчивость."
+              f"3) На основании проведённого анализа выяви потенциальные риски для кредитоспособности компании."
+              f"4) Определи ограничения анализа, учитывая полноту и доступность исходных данных."
+              f"5) Сформируй итоговое заключение о финансовом состоянии и кредитоспособности компании, опираясь на результаты предыдущих этапов. </task>"
+              f"<context> Исходные данные компании: {financial_data}, расчитанные метрики: {metrics} </context>")
 
     body = {
         "model" : "GigaChat-2",
@@ -75,10 +82,18 @@ def request_to_giga(input: InputJSON):
         "function_call": {"name": "financial_analysis"}
     }
 
+    start_time = time.perf_counter()
     response = giga.chat(body)
+    end_time = time.perf_counter()
+    print("Длина промпта:", len(prompt), "символов")
+    print(f"Выполнение запроса к LLM заняло: {end_time - start_time}сек")
+    print(f"Использовано {response.usage.prompt_tokens} входных токенов")
+    print(f"Использовано {response.usage.completion_tokens} выходных токенов")
+
     result = response.choices[0].message.function_call.arguments
 
     analysis = OutputGiga(**result)
+
     final_result = OutputJSON(
         company_name = input.company_name,
         reporting_year = input.reporting_year,
@@ -89,11 +104,11 @@ def request_to_giga(input: InputJSON):
         conclusion = analysis.conclusion)
 
     result_data = final_result.model_dump(mode="json")
-
+    print("Полная статистика:", response.usage.model_dump())
     save_json(result_data)
     save_csv(input.model_dump(mode="json"), result_data)
 
-    return result_data
+    return final_result
 
 def save_json(result):
     with open("results/result.json", "w", encoding="utf-8") as file:
@@ -107,4 +122,3 @@ def save_csv(request_data, result):
         writer.writeheader()
         writer.writerow({"Запрос": json.dumps(request_data, ensure_ascii=False),
             "Результат": json.dumps(result, ensure_ascii=False)})
-
