@@ -10,29 +10,13 @@ def tokenize(text: str) -> list[str]:
     return [morph.parse(word)[0].normal_form for word in words]
 
 
-def split_into_chunks(text: str, max_length: int = 1000) -> list[str]:
-    paragraphs = [p.strip() for p in text.split("\n") if p.strip()]
-
-    chunks = []
-    current = ""
-
-    for paragraph in paragraphs:
-        if len(current) + len(paragraph) <= max_length:
-            current += paragraph + "\n"
-        else:
-            if current:
-                chunks.append(current.strip())
-
-            while len(paragraph) > max_length:
-                chunks.append(paragraph[:max_length])
-                paragraph = paragraph[max_length:]
-
-            current = paragraph + "\n"
-
-    if current:
-        chunks.append(current.strip())
-
-    return chunks
+def split_into_chunks(text: str) -> list[str]:
+    return [
+        paragraph.strip()
+        for paragraph in text.split("\n")
+        if paragraph.strip()
+        and not paragraph.startswith("Компания производит")
+    ]
 
 
 class TextRetriever:
