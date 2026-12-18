@@ -1,17 +1,17 @@
-def get_value(indicator, year):
-    return indicator.values.get(str(year))
+def getValue(indicator, year):
+    return indicator["values"].get(str(year))
 
 def calculation(data):
-    indicators = data.financial_indicators
-    year = data.reporting_year
+    indicators = data["financial_indicators"]
+    year = max(int(y) for indicator in indicators.values() for y in indicator["values"])
 
-    current_assets = get_value(indicators.current_assets, year)
-    short_term_liabilities = get_value(indicators.short_term_liabilities, year)
-    revenue = get_value(indicators.revenue, year)
-    previous_revenue = get_value(indicators.revenue, year - 1)
-    net_profit = get_value(indicators.net_profit, year)
-    equity = get_value(indicators.equity, year)
-    total_assets = get_value(indicators.total_assets, year)
+    current_assets = getValue(indicators["current_assets"], year)
+    short_term_liabilities = getValue(indicators["short_term_liabilities"], year)
+    revenue = getValue(indicators["revenue"], year)
+    previous_revenue = getValue(indicators["revenue"], year - 1)
+    net_profit = getValue(indicators["net_profit"], year)
+    equity = getValue(indicators["equity"], year)
+    total_assets = getValue(indicators["total_assets"], year)
 
     metrics = {}
 

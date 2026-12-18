@@ -6,8 +6,10 @@ dependencies = [
     "fastapi[standard]>=0.165.0",
     "gigachat>=0.2.4",
     "httpx>=0.28.1",
+    "pymorphy3>=2.0.6",
     "pymupdf>=2.2",
     "python-dotenv>=1.2.4",
     "python-multipart>=0.0.34",
+    "rank-bm25>=0.2.2",
     "requests>=2.34.2",
 ]

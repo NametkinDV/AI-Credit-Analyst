@@ -1,124 +1,125 @@
 from fastapi import *
-from pydantic import BaseModel
+from DTO import *
 from gigachat import GigaChat
+from copy import deepcopy
+from calculation import calculation
+from repository import *
+from retriever import *
 import json
-import csv
 import time
-import calculation
 
 app = FastAPI()
-
-class Element(BaseModel):
-    line_code: str
-    source: str
-    values: dict[str, int | None]
-
-class FinancialData(BaseModel):
-    revenue: Element
-    net_profit: Element
-    total_assets: Element
-    equity: Element
-    long_term_liabilities: Element
-    short_term_liabilities: Element
-    accounts_payable: Element
-    cash: Element
-    current_assets: Element
-
-class InputJSON(BaseModel):
-    company_name: str
-    reporting_year: int
-    currency: str
-    unit: str
-    financial_indicators: FinancialData
-
-class OutputJSON(BaseModel):
-    company_name: str
-    reporting_year: int
-    calculated_metrics: dict[str, float | None]
-    financial_analysis: str
-    identify_risks: list[str]
-    limitations: list[str]
-    conclusion: str
-
-class OutputGiga(BaseModel):
-    financial_analysis: str
-    identify_risks: list[str]
-    limitations: list[str]
-    conclusion: str
-
 giga = GigaChat(
-    credentials = "", # Заменить ключ авторизации
+    credentials = "MDFhMjAyZDYtODE0Mi03NjZjLWIzNDAtOWVjZTM4MjY5NTc2OmI2MDQ2N2I3LTc0YWEtNGUxMC04NTJkLWY5YTI1ZjE2MDQ3Mw==", # Заменить ключ авторизации
     verify_ssl_certs = False
 )
 
 @app.post("/answer", response_model=OutputJSON)
 def request_to_giga(input: InputJSON):
-    metrics = calculation.calculation(input)
-    financial_data = input.model_dump_json(indent=2)
-    prompt = (f"<role> Ты - опытный сотрудник банка. </role> "
-              #f"<task> Нужно определить кредитоспособность компании ОАО ВНИИКП. Произведи оценку её финансового положения путём оценки бухгалтерской информации и вычисления метрик, а так же оценкой возможных рисков </task>"
-              f"<task> 1) Проанализируй исходные финансовые показатели компании. "
-              f"2) Интерпретируй переданные финансовые метрики, оценивая ликвидность, рентабельность и финансовую устойчивость."
-              f"3) На основании проведённого анализа выяви потенциальные риски для кредитоспособности компании."
-              f"4) Определи ограничения анализа, учитывая полноту и доступность исходных данных."
-              f"5) Сформируй итоговое заключение о финансовом состоянии и кредитоспособности компании, опираясь на результаты предыдущих этапов. </task>"
-              f"<context> Исходные данные компании: {financial_data}, расчитанные метрики: {metrics} </context>")
+    data1 = getDataByName(input.company1)
+    data2 = getDataByName(input.company2)
+    financialMetrics1 = calculation(data1)
+    financialMetrics2 = calculation(data2)
 
+    retriever = TextRetriever(["Company_1", "Company_2"])
+    retrieval_query = ("ассортимент продукция товары виды выпускаемой продукции характеристики")
+    text1 = retriever.search(query=retrieval_query, company="Company_1", top_k=3)
+    text2 = retriever.search(query=retrieval_query, company="Company_2",top_k=3)
+    print(f"Информация о компаниях из ретривера: {text1}, {text2}")
+    #schema = OutputJSON.model_json_schema()
+    schema = build_gigachat_schema(OutputJSON)
+
+    systemPrompt = (f"<role> Ты - аналитик компаний, специализирующийся на сравнении компаний. </role> "
+              f"<task> "
+              "Проанализируй всю полученную информацию и выполни следующие задачи:"
+              f"1) Сопоставь финансовые показатели компании 1 и компании 2. "
+              f"2) Сопоставь финансовые метрики компании 1 и компании 2. "
+              f"3) Сопоставь ассортимент товаров компании 1 и компании 2 по названиям товаров, если в другой компании данный товар отсутствует поставь \"-\". "
+              f"4) Для каждого сравнения сформируй отдельную строку результата, указывай конкретные значения "
+    "показателей или характеристики товаров. "
+              f"5) Отсутствующие данные не выдумывай. Пропуски заполни символом \"-\". Несоответствующие позиции символом \"!\" "
+              f"6) Определи ограничения анализа, учитывая полноту и доступность исходных данных. "
+              f"</task>")
+
+    userPrompt = (f"<task> Проведи сравнение следующих компаний: </task>"
+                  f"<context> "
+                  f"Компания 1: {input.company1}, " #{input.companiesData[0]} "
+                  f"Компания 2: {input.company2}, "#{input.companiesData[1]} "
+                  f"Исходные данные о первой компании: {data1}, "
+                  f"Исходные данные о первой компании: {data2}, "
+                  f"Расчитанные метрики компании 1: {financialMetrics1}, "
+                  f"Расчитанные метрики компании 2: {financialMetrics2}, "
+                  f"Дополнительная информация о первой компании: {text1}, "
+                  f"Дополнительная информация о второй компании: {text2}"
+                  f"</context>")
     body = {
         "model" : "GigaChat-2",
         "messages" : [
             {
-                "role" : "user",
-                "content" : prompt
+                "role" : "system",
+                "content" : systemPrompt
             },
+            {
+                "role" : "user",
+                "content" : userPrompt
+            }
         ],
         "temperature" : 0.0,
         "functions" : [
             {
-                "name" : "financial_analysis",
-                "parameters" : OutputGiga.model_json_schema()
+                "name" : "financial_and_assortment_analysis",
+                "parameters" : schema
             }
         ],
-        "function_call": {"name": "financial_analysis"}
+        "function_call": {"name": "financial_and_assortment_analysis"}
     }
 
-    start_time = time.perf_counter()
+    startTime = time.perf_counter()
     response = giga.chat(body)
-    end_time = time.perf_counter()
-    print("Длина промпта:", len(prompt), "символов")
-    print(f"Выполнение запроса к LLM заняло: {end_time - start_time}сек")
-    print(f"Использовано {response.usage.prompt_tokens} входных токенов")
-    print(f"Использовано {response.usage.completion_tokens} выходных токенов")
+    endTime = time.perf_counter()
+
+    print(f"Выполнение запроса к LLM заняло: {endTime - startTime}сек")
+    print("Cтатистика токенов:", response.usage.model_dump())
 
     result = response.choices[0].message.function_call.arguments
+    structured_res = OutputJSON(**result).model_dump(mode="json")
 
-    analysis = OutputGiga(**result)
+    saveJSON(structured_res)
+    saveCSV(input.model_dump(mode="json"), structured_res)
 
-    final_result = OutputJSON(
-        company_name = input.company_name,
-        reporting_year = input.reporting_year,
-        calculated_metrics = metrics,
-        financial_analysis = analysis.financial_analysis,
-        identify_risks = analysis.identify_risks,
-        limitations = analysis.limitations,
-        conclusion = analysis.conclusion)
+    return structured_res
 
-    result_data = final_result.model_dump(mode="json")
-    print("Полная статистика:", response.usage.model_dump())
-    save_json(result_data)
-    save_csv(input.model_dump(mode="json"), result_data)
+def build_gigachat_schema(model) -> dict:
+    schema = model.model_json_schema()
+    definitions = schema.get("$defs", {})
 
-    return final_result
+    def resolve(node):
+        if isinstance(node, dict):
+            if "$ref" in node:
+                ref_name = node["$ref"].split("/")[-1]
+                if ref_name not in definitions:
+                    raise ValueError(f"Не найден $ref: {ref_name}")
 
-def save_json(result):
-    with open("results/result.json", "w", encoding="utf-8") as file:
-        json.dump(result, file, indent=2, ensure_ascii=False)
+                resolved = deepcopy(definitions[ref_name])
 
-def save_csv(request_data, result):
-    fields = ["Запрос", "Результат"]
+                # Переносим дополнительные поля ссылки
+                resolved.update({
+                    k: v for k, v in node.items()
+                    if k != "$ref"
+                })
+                return resolve(resolved)
 
-    with open("results/result.csv", "a", encoding="utf-8", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=fields)
-        writer.writeheader()
-        writer.writerow({"Запрос": json.dumps(request_data, ensure_ascii=False),
-            "Результат": json.dumps(result, ensure_ascii=False)})
+            result = {}
+            for key, value in node.items():
+                if key in ("$defs", "$schema", "title", "default"):
+                    continue
+
+                result[key] = resolve(value)
+
+            return result
+
+        if isinstance(node, list):
+            return [resolve(item) for item in node]
+
+        return node
+    return resolve(schema)
